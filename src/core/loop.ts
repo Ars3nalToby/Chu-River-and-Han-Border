@@ -17,6 +17,7 @@ export class Loop {
   /** upper bound on one frame's delta (seconds) */
   maxDt = 0.1;
   private listeners: Listener[] = [];
+  private info: FrameInfo = { dt: 0, rawDt: 0, time: 0, rawTime: 0 };
   private last = 0;
   private time = 0;
   private rawTime = 0;
@@ -44,7 +45,8 @@ export class Loop {
       const dt = rawDt * this.timeScale;
       this.time += dt;
       this.rawTime += rawDt;
-      const info: FrameInfo = { dt, rawDt, time: this.time, rawTime: this.rawTime };
+      const info = this.info; // one object, reused every frame
+      info.dt = dt; info.rawDt = rawDt; info.time = this.time; info.rawTime = this.rawTime;
       for (const l of this.listeners) l(info);
       this.fpsAcc += rawDt;
       this.fpsFrames++;

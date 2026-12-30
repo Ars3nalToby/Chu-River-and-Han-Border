@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { Gfx, QualitySettings } from '../core/renderer';
 import { mistTexture } from '../core/textures';
 import { mulberry32 } from '../core/util';
-import { GROUND_Y, WATER_HALF } from '../core/constants';
+import { RIVER_Y, WATER_HALF } from '../core/constants';
+import { softenAtGround } from '../core/pbr';
 
 const VERT = /* glsl */ `
 #include <common>
@@ -123,9 +124,9 @@ export class River {
 
     // ground-level ribbon (wider than the tunnel, runs out to the horizon)
     const ribMat = makeWaterMaterial(true, 0.35, 0.5);
-    const rib = new THREE.Mesh(new THREE.PlaneGeometry(900, 3.4, 1, 1), ribMat);
+    const rib = new THREE.Mesh(new THREE.PlaneGeometry(900, 6.4, 1, 1), ribMat);
     rib.rotation.x = -Math.PI / 2;
-    rib.position.set(0, GROUND_Y + 0.05, 0);
+    rib.position.set(0, RIVER_Y, 0);
     this.group.add(rib);
     this.mats.push(ribMat);
 
@@ -136,15 +137,16 @@ export class River {
       const onBoard = i < 8;
       const s = new THREE.Sprite(new THREE.SpriteMaterial({
         map: tex[i % 2], color: new THREE.Color(0.2, 0.27, 0.4), transparent: true, depthWrite: false,
-        opacity: onBoard ? 0.1 : 0.2,
+        opacity: onBoard ? 0.05 : 0.2,
       }));
       if (onBoard) {
         s.scale.set(2.8 + r() * 1.4, 0.6, 1);
         s.position.set((r() - 0.5) * (boardWidth + 4), 0.16 + r() * 0.12, (r() - 0.5) * 0.3);
       } else {
         s.scale.set(6 + r() * 6, 1.6, 1);
-        s.position.set((r() - 0.5) * 40, GROUND_Y + 0.4 + r() * 0.5, (r() - 0.5) * 3);
+        s.position.set((r() - 0.5) * 40, RIVER_Y + 0.7 + r() * 0.4, (r() - 0.5) * 3);
       }
+      softenAtGround(s.material, onBoard ? -0.08 : RIVER_Y, onBoard ? 0.3 : 0.8);
       s.renderOrder = 6;
       this.group.add(s);
       this.mist.push({ s, vx: 0.08 + r() * 0.12, x0: s.position.x });

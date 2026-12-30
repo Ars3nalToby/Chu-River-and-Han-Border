@@ -26,6 +26,7 @@ import { Settings, loadSettings, saveSettings } from '../ui/settings';
 import { dict, setLang, t } from '../ui/i18n';
 import { worldToSq } from '../core/constants';
 import { warriorProviderReady } from '../pieces/provider';
+import { loadSurfaces } from '../core/pbr';
 
 const pieceType = (pc: number) => Math.abs(pc) as PT;
 
@@ -91,11 +92,12 @@ export class Game {
     };
     await step(0.05, 0);
     await loadFonts('楚河漢界紅黑勝負已分將軍帥仕相傌俥炮兵士象馬車砲卒棋譜設置' + ALL_DISC_CHARS);
+    await loadSurfaces();
     const g = this.gfx;
     g.setQuality(this.settings.quality);
-    setDiscTextureSize(this.settings.quality === 'low' ? 512 : 1024);
+    setDiscTextureSize(512); // a disc never covers more than ~400 px, even in the close-up
     g.scene.environment = buildEnvironmentMap(g.renderer);
-    g.scene.environmentIntensity = 0.5;
+    g.scene.environmentIntensity = 0.34;
     await step(0.15, 5);
     this.lighting = new Lighting(g);
     this.env = new Environment(g);
@@ -203,7 +205,13 @@ export class Game {
       }
       g.render();
     });
-    // auto-drop to Low if the average FPS stays under 45 for 3 s
+    // the phone took the graphics memory and gave it back: rebuild what only lived there
+    g.canvas.addEventListener('webglcontextrestored', () => {
+      g.scene.environment = buildEnvironmentMap(g.renderer);
+      this.board.refreshEnv();
+      g.setQuality(g.quality.name);
+    });
+    // step down one tier at a time if the average FPS stays under 45 for 3 s
     this.loop.onFps = (fps) => {
       if (!this.fpsGuard || this.sessionT < 5 || document.hidden || g.quality.name === 'low') {
         this.lowFpsSamples = 0;
@@ -212,9 +220,11 @@ export class Game {
       this.lowFpsSamples = fps < 45 ? this.lowFpsSamples + 1 : 0;
       if (this.lowFpsSamples >= 6) {
         this.lowFpsSamples = 0;
-        this.settings.quality = 'low';
+        if (g.quality.name === 'high' && !g.lite) { g.setQuality('high', true); return; } // quietly shed a little first
+        const next: Quality = g.quality.name === 'ultra' ? 'high' : 'low';
+        this.settings.quality = next;
         this.settings.autoLowered = true;
-        g.setQuality('low');
+        g.setQuality(next);
         this.hud.toast(t('perf'), 'info');
       }
     };

@@ -3,6 +3,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { PT } from '../game/rules';
 import { makeCanvas } from '../core/textures';
 import { fbm2, noise2 } from '../core/util';
+import { NOISE3 } from '../core/pbr';
 
 /**
  * Procedural stylised Qin-terracotta warriors (Track B).
@@ -52,13 +53,13 @@ interface Palette {
 const PAL: Palette[] = [
   // Red — terracotta #A65A3C with vermilion armour accents
   {
-    skin: c(0x9b7556), robe: c(0x94694c), armor: c(0x7a5840), accent: c(0x9a3326), cloth: c(0x66190f),
-    hair: c(0x2a1c14), horse: c(0x8e5d40), wood: c(0x4c321e), stone: c(0x6a645c),
+    skin: c(0xa98464), robe: c(0x9a7355), armor: c(0x7d6049), accent: c(0x7a3527), cloth: c(0x4e1c14),
+    hair: c(0x3a2a20), horse: c(0x91674b), wood: c(0x4c321e), stone: c(0x6a645c),
   },
   // Black — dark bronze #2E2A24 with verdigris hints
   {
-    skin: c(0x3c372e), robe: c(0x2e2a24), armor: c(0x26231e), accent: c(0x4a8f7f), cloth: c(0x15171f),
-    hair: c(0x101010), horse: c(0x2a2722), wood: c(0x241a12), stone: c(0x5b5f64),
+    skin: c(0x7d6d54), robe: c(0x5f5442), armor: c(0x4a4337), accent: c(0x4f8c7c), cloth: c(0x232a38),
+    hair: c(0x1d1b18), horse: c(0x5a5040), wood: c(0x33271c), stone: c(0x5b5f64),
   },
 ];
 
@@ -82,6 +83,40 @@ function grainTexture(): THREE.CanvasTexture {
   return grainTex;
 }
 
+/**
+ * Two thousand years in the ground: colour drifts across the clay, flakes of old paint are lost, dust lies on
+ * whatever faces up. Bronze gets verdigris in the hollows and keeps a rubbed shine on the high spots.
+ */
+function weather(m: THREE.MeshStandardMaterial, kind: 'clay' | 'bronze' | 'gilt'): THREE.MeshStandardMaterial {
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vOb;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vOb = position;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vOb;\n${NOISE3}`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      {
+        float big = wf(vOb * 7.0), mid = wf(vOb * 26.0 + 5.0), up = clamp(inverseTransformDirection(normal, viewMatrix).y, 0.0, 1.0);
+        ${kind === 'clay' ? `
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33))), 0.30) * mix(0.34, 0.98, smoothstep(0.28, 0.72, big));
+        float lost = smoothstep(0.50, 0.66, mid);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.21, 0.150, 0.112) * (0.6 + 0.7 * big), lost * 0.7);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.42, 0.36, 0.29), up * up * smoothstep(0.35, 0.7, big + mid * 0.4) * 0.42);
+        roughnessFactor = clamp(0.80 + (mid - 0.5) * 0.35, 0.6, 1.0);` : kind === 'bronze' ? `
+        float vg = smoothstep(0.46, 0.68, big * 0.65 + mid * 0.42);
+        diffuseColor.rgb *= mix(0.7, 1.35, mid);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.115, 0.215, 0.18) * (0.6 + 0.8 * mid), vg * 0.72);
+        metalnessFactor *= 1.0 - vg * 0.85;
+        roughnessFactor = mix(0.38 + 0.2 * mid, 0.86, vg);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.20, 0.19), up * up * 0.18);` : `
+        float dull = smoothstep(0.42, 0.72, big);
+        diffuseColor.rgb *= mix(1.05, 0.45, dull);
+        roughnessFactor = mix(0.30, 0.70, dull);`}
+        // fine pits, felt in the light rather than seen
+        vec3 pq = vOb * 90.0; float h0 = wn(pq); vec3 gr = vec3(wn(pq + vec3(0.35,0,0)) - h0, wn(pq + vec3(0,0.35,0)) - h0, wn(pq + vec3(0,0,0.35)) - h0);
+        normal = normalize(normal - normalMatrixW * gr * ${kind === 'gilt' ? '0.14' : '0.55'} * smoothstep(9.0, 3.0, length(vViewPosition)));
+      }`).replace('varying vec3 vOb;', 'varying vec3 vOb;\n#define normalMatrixW mat3(viewMatrix)');
+  };
+  m.customProgramCacheKey = () => `weather-${kind}`;
+  return m;
+}
+
 const matCache: Record<string, THREE.Material> = {};
 export function warriorMaterial(side: 0 | 1, slot: Slot): THREE.MeshStandardMaterial {
   const key = `${side}${slot}`;
@@ -89,15 +124,17 @@ export function warriorMaterial(side: 0 | 1, slot: Slot): THREE.MeshStandardMate
     if (slot === 'statue') {
       matCache[key] = new THREE.MeshStandardMaterial(
         side === 0
-          ? { vertexColors: true, roughness: 0.9, metalness: 0.02, bumpMap: grainTexture(), bumpScale: 0.9 }
-          : { vertexColors: true, roughness: 0.5, metalness: 0.55, bumpMap: grainTexture(), bumpScale: 0.7 },
+          ? { vertexColors: true, roughness: 0.9, metalness: 0, bumpMap: grainTexture(), bumpScale: 0.6 }
+          : { vertexColors: true, roughness: 0.5, metalness: 0.6, bumpMap: grainTexture(), bumpScale: 0.5 },
       );
+      weather(matCache[key] as THREE.MeshStandardMaterial, side === 0 ? 'clay' : 'bronze');
     } else {
       matCache[key] = new THREE.MeshStandardMaterial(
         side === 0
           ? { vertexColors: true, roughness: 0.38, metalness: 0.85 }
           : { vertexColors: true, roughness: 0.34, metalness: 0.85 },
       );
+      weather(matCache[key] as THREE.MeshStandardMaterial, 'gilt');
     }
   }
   return matCache[key] as THREE.MeshStandardMaterial;
@@ -140,7 +177,7 @@ class Parts {
       l.forEach((x) => x.dispose());
       const mesh = new THREE.Mesh(geo, warriorMaterial(side, slot));
       mesh.castShadow = castShadow;
-      mesh.receiveShadow = false;
+      mesh.receiveShadow = true; // the statues shade one another
       grp.add(mesh);
     }
     return grp;

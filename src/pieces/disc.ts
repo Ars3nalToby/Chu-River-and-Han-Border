@@ -66,7 +66,7 @@ function faceTextures(type: number, side: 0 | 1, shift: Shift): FaceTextures {
   g.arc(C, C, fieldR, 0, Math.PI * 2);
   g.clip();
   const fg = g.createRadialGradient(C - S * 0.08, C - S * 0.1, S * 0.05, C, C, fieldR);
-  if (red) { fg.addColorStop(0, '#dcc08a'); fg.addColorStop(1, '#b8935a'); } else { fg.addColorStop(0, '#cfc3a6'); fg.addColorStop(1, '#a89a7c'); }
+  if (red) { fg.addColorStop(0, '#c9a871'); fg.addColorStop(1, '#9c7845'); } else { fg.addColorStop(0, '#b9ae95'); fg.addColorStop(1, '#8d826b'); }
   g.fillStyle = fg;
   g.fillRect(0, 0, S, S);
   const rnd = mulberry32(type * 17 + side * 5 + 3);
@@ -98,7 +98,7 @@ function faceTextures(type: number, side: 0 | 1, shift: Shift): FaceTextures {
   g.beginPath(); g.arc(C, C, ringR - ringW * 0.25, 0, Math.PI * 2); g.stroke();
 
   /* carved character */
-  const size = S * 0.58;
+  const size = S * 0.64;
   const cy = C + shift * S * 0.07; // away from the statue, which stands on the other half of the disc
   const draw = (gg: CanvasRenderingContext2D, dx: number, dy: number, style: string, stroke = 0) => {
     gg.font = `${size}px ${FONT_BRUSH}`;
@@ -108,7 +108,7 @@ function faceTextures(type: number, side: 0 | 1, shift: Shift): FaceTextures {
     if (stroke) { gg.strokeStyle = style; gg.lineWidth = stroke; gg.lineJoin = 'round'; gg.strokeText(ch, C + dx, cy + dy); }
     gg.fillText(ch, C + dx, cy + dy);
   };
-  const fill = red ? '#b3261e' : '#121212';
+  const fill = red ? '#7d0a05' : '#070708';
   draw(g, S * 0.004, S * 0.005, red ? 'rgba(255,225,190,0.35)' : 'rgba(255,255,255,0.28)', S * 0.006); // lit lower-right lip
   draw(g, -S * 0.004, -S * 0.005, 'rgba(20,8,2,0.75)', S * 0.006);                                          // shadowed upper-left wall
   draw(g, 0, 0, fill, S * 0.004);
@@ -247,8 +247,8 @@ export function lacquerBody(side: 0 | 1): THREE.MeshPhysicalMaterial {
   if (!bodyMats[side]) {
     bodyMats[side] = new THREE.MeshPhysicalMaterial(
       side === 0
-        ? { color: COLORS.lacquerRed, roughness: 0.32, metalness: 0.05, clearcoat: 0.6, clearcoatRoughness: 0.24 }
-        : { color: COLORS.lacquerBlack, roughness: 0.28, metalness: 0.1, clearcoat: 0.6, clearcoatRoughness: 0.22 },
+        ? { color: COLORS.lacquerRed, roughness: 0.42, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.2 }
+        : { color: COLORS.lacquerBlack, roughness: 0.4, metalness: 0, clearcoat: 0.7, clearcoatRoughness: 0.2 },
     );
   }
   return bodyMats[side];
@@ -265,8 +265,8 @@ export function faceMaterial(type: number, side: 0 | 1, shift: Shift = 0): THREE
     const t = faceTextures(type, side, shift);
     m = new THREE.MeshPhysicalMaterial({
       map: t.map, bumpMap: t.bump, bumpScale: 2.2, emissiveMap: t.emissive,
-      emissive: new THREE.Color(0xffffff), emissiveIntensity: side === 0 ? 2.0 : 1.1,
-      roughness: side === 0 ? 0.36 : 0.32, metalness: 0.04, clearcoat: 0.6, clearcoatRoughness: 0.24,
+      emissive: new THREE.Color(0xffffff), emissiveIntensity: side === 0 ? 0.16 : 0.1,
+      roughness: 0.7, metalness: 0, clearcoat: 0.06, clearcoatRoughness: 0.5,
     });
     faceMats.set(key, m);
   }

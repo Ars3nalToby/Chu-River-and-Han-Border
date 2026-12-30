@@ -1,0 +1,4 @@
+楚河漢界 · Night of Chu and Han
+Scanned wood, stone, earth and boulder: Poly Haven (polyhaven.com), CC0 public domain.
+Ambient occlusion: N8AO by N8python, CC0. Rendering: three.js (MIT), postprocessing (Zlib).
+Fonts: Ma Shan Zheng and Noto Serif SC, SIL Open Font License 1.1.

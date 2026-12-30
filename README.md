@@ -84,6 +84,12 @@ Difficulty: **新兵 Recruit** (2 plies, sampled blunders) · **校尉 Captain**
 Font note: *Ma Shan Zheng* has no 傌 / 俥, so Red's horse and chariot discs show 馬 / 車 (colour distinguishes
 the sides). The move list keeps the traditional 傌 / 俥 via *Noto Serif SC*.
 
+## Scanned surfaces
+
+`public/tex/` holds CC0 Poly Haven scans (colour, normal, ARM) for the board, masonry, paving and earth, plus a
+reduced boulder mesh. `src/core/pbr.ts` loads them; any missing file falls back to a plain material. Statues use an
+object-space weathering shader (`weather()` in `warrior.ts`): fired clay for Red, bronze with verdigris for Black.
+
 ## Controls
 
 Left-drag orbit · right-drag pan · wheel / pinch zoom (clamped) · **WASD + R/F** fly camera (Shift = fast) ·
@@ -110,14 +116,14 @@ src/
 ```
 
 * **Single RAF loop** (`core/loop.ts`) with delta time and a global `timeScale` (hit-stop = 0.35 for 0.25 s).
-* **Renderer**: DPR ≤ 2, ACES filmic (exposure 1.2) / sRGB, PCFSoft shadows with `autoUpdate = false`
+* **Renderer**: AgX tone mapping plus a light grade (the same code on every tier) / sRGB, PCFSoft shadows with `autoUpdate = false`
   (the shadow map is refreshed only when something moves, ~7 Hz when idle), PMREM environment generated from a
   small procedural scene (warm panels on Red's side, cool on Black's).
-* **Post**: HalfFloat `EffectComposer` → threshold-selective Bloom (gold inlay, fire, embers, shell, seal glow
-  are HDR-emissive; nothing else crosses the threshold) → exposure + ACES → Vignette (0.5) → SMAA; film grain on
+* **Post**: HalfFloat `EffectComposer` → half-size ambient occlusion (N8AO) → threshold Bloom (fire, embers, shell,
+  seal) → AgX grade → Vignette → SMAA; film grain on
   Ultra. Low skips the composer entirely.
-* **Quality tiers**: Low (no bloom/SMAA, cheap water, 1024 shadows, DPR 1) · High · Ultra (grain, 4096 shadows,
-  more embers / mist). An FPS guard drops to Low if average FPS < 45 for 3 s.
+* **Quality tiers**: Low (no bloom/SMAA, cheap water, 1024 shadows, DPR 1.5) · High (DPR 2) · Ultra (grain, 4096 shadows, DPR 2.5,
+  more embers / mist). Below 45 fps for 3 s the guard steps down one stage: Ultra → High → High without AO → Low.
 * Geometries / materials are shared; character textures are generated once per (piece, side, orientation) and
   cached; fragments (chunks, disc halves, particles) are pooled or disposed.
 

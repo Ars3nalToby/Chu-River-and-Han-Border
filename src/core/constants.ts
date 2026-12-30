@@ -5,6 +5,9 @@ export const DISC_R = 0.42;
 export const DISC_H = 0.16;
 export const BOARD_TOP = 0;
 export const GROUND_Y = -1.55;
+/** the plain lies a little below the paved altar terrace; the river runs lower still */
+export const LAND_Y = GROUND_Y - 0.34;
+export const RIVER_Y = LAND_Y - 0.3;
 
 /** half-width of the river channel (water) and of the stone banks that flank it */
 export const WATER_HALF = 0.17;
@@ -25,7 +28,7 @@ export function worldToSq(x: number, z: number, maxDist = 0.58): number {
 }
 
 export const COLORS = {
-  lacquerRed: 0x7a1e14,
+  lacquerRed: 0x5f150e,
   lacquerBlack: 0x16171b,
   vermilion: 0xb3261e,
   ink: 0x121212,

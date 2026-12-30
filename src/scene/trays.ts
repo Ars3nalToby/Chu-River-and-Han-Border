@@ -4,6 +4,7 @@ import { createDisc } from '../pieces/disc';
 import type { Scheduler } from '../core/tween';
 import { easeOutCubic, fbm2, noise2 } from '../core/util';
 import { makeCanvas } from '../core/textures';
+import { surfaceMaterial, worldBox } from '../core/pbr';
 
 const TRAY_X = 6.95;
 const SLOTS_PER_COL = 8;
@@ -42,15 +43,16 @@ export class Trays {
   private slots: THREE.Group[][] = [[], []];
 
   constructor(private sched: Scheduler) {
-    const stone = new THREE.MeshStandardMaterial({ color: 0x23252a, roughness: 0.85, metalness: 0.05 });
+    const stone = surfaceMaterial('masonry', { tint: 0x8d9097, fallback: 0x23252a });
     const trim = new THREE.MeshStandardMaterial({ color: COLORS.gold, roughness: 0.35, metalness: 0.85, emissive: COLORS.gold, emissiveIntensity: 0.15 });
     const topTex = slotTexture();
     const top = new THREE.MeshStandardMaterial({ map: topTex.map, bumpMap: topTex.bump, bumpScale: 2.0, roughness: 0.8, metalness: 0.05 });
     const h = -0.1 - GROUND_Y;
     for (const tray of [0, 1]) {
       const x = tray === 0 ? -TRAY_X : TRAY_X;
-      const base = new THREE.Mesh(new THREE.BoxGeometry(1.4, h, 8.6), [stone, stone, top, stone, stone, stone]);
-      base.position.set(x, GROUND_Y + h / 2, 0);
+      const base = new THREE.Mesh(worldBox(1.4, h + 1.2, 8.6, 2.4), [stone, stone, top, stone, stone, stone]);
+      base.position.set(x, GROUND_Y + h / 2 - 0.6, 0);
+      { const uv = base.geometry.attributes.uv; for (let i = 8, q = [0, 1, 1, 1, 0, 0, 1, 0]; i < 12; i++) uv.setXY(i, q[(i - 8) * 2], q[(i - 8) * 2 + 1]); } // the carved top keeps its own drawing
       base.castShadow = true;
       base.receiveShadow = true;
       this.group.add(base);

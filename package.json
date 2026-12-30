@@ -12,6 +12,7 @@
     "test:perft": "vitest run src/game/rules.test.ts"
   },
   "dependencies": {
+    "n8ao": "^2.1.2",
     "postprocessing": "^6.36.0",
     "three": "^0.170.0"
   },

@@ -6,6 +6,7 @@ import { fbm2, mulberry32, noise2 } from '../core/util';
 import { COLORS, GROUND_Y, WATER_HALF, sqX, sqZ } from '../core/constants';
 import { River } from './river';
 import { getSharedEnv } from './lighting';
+import { surfaceMaterial, worldBox } from '../core/pbr';
 
 /* Layout (world units, top surface of the board = y 0) */
 export const SLAB_X = 4.75; // half-width of the wooden slab
@@ -204,29 +205,25 @@ export class Board {
   private glowTarget = [0, 0];
   private glowValue = [0, 0];
   private goldMat: THREE.MeshStandardMaterial;
+  private woodMat: THREE.MeshStandardMaterial;
 
   constructor(private gfx: Gfx) {
     const g = this.group;
-    const stoneMat = new THREE.MeshStandardMaterial({ color: COLORS.stone, roughness: 0.82, metalness: 0.05 });
-    const wood = woodTexture();
+    const stoneMat = surfaceMaterial('block', { tint: 0x7c8087, fallback: COLORS.stone });
 
     /* wooden slab: two halves with the river channel between */
-    const woodMat = new THREE.MeshPhysicalMaterial({
-      map: wood.map, bumpMap: wood.map, bumpScale: 0.7, roughness: 0.7, metalness: 0.02, specularIntensity: 0.35,
-      envMap: getSharedEnv(), envMapIntensity: 0.12,
-    });
+    let woodMat = surfaceMaterial('wood', { tint: 0xa08c6c, normal: 0.8, roughness: 1.75 });
+    if (!woodMat.map) { const wood = woodTexture(); woodMat = new THREE.MeshStandardMaterial({ map: wood.map, bumpMap: wood.map, bumpScale: 0.7, roughness: 0.7 }); }
+    woodMat.envMap = getSharedEnv();
+    woodMat.envMapIntensity = 0.12; // old hand-rubbed lacquer: a sheen, not a mirror
+    this.woodMat = woodMat;
     const halfDepth = SLAB_Z - BANK_OUT;
     const makeHalf = (sign: 1 | -1) => {
-      const geo = new THREE.BoxGeometry(SLAB_X * 2, 0.3, halfDepth);
+      const geo = worldBox(SLAB_X * 2, 0.3, halfDepth, 4.1, 0, sign * 7.3);
       const m = new THREE.Mesh(geo, [stoneMat, stoneMat, woodMat, stoneMat, stoneMat, stoneMat]);
       m.position.set(0, -0.15, sign * (BANK_OUT + halfDepth / 2));
       m.castShadow = true;
       m.receiveShadow = true;
-      // vary the grain between the halves
-      if (sign < 0) {
-        const uv = geo.attributes.uv;
-        for (let i = 0; i < uv.count; i++) uv.setXY(i, 1 - uv.getX(i), 1 - uv.getY(i));
-      }
       return m;
     };
     g.add(makeHalf(1), makeHalf(-1));
@@ -237,7 +234,7 @@ export class Board {
     const makeBank = (sign: 1 | -1, chars: string[], xs: number[]) => {
       const t = bankTexture(chars, xs, bankW, bankD);
       const mat = new THREE.MeshStandardMaterial({
-        map: t.map, bumpMap: t.bump, bumpScale: 1.6, emissiveMap: t.emissive, emissive: new THREE.Color(0xc9a24a), emissiveIntensity: 0.4,
+        map: t.map, bumpMap: t.bump, bumpScale: 1.6, emissiveMap: t.emissive, emissive: new THREE.Color(0xc9a24a), emissiveIntensity: 0.22,
         roughness: 0.78, metalness: 0.06,
       });
       const slab = new THREE.Mesh(new THREE.BoxGeometry(bankW, 0.3, bankD), [stoneMat, stoneMat, mat, stoneMat, stoneMat, stoneMat]);
@@ -317,7 +314,7 @@ export class Board {
       };
       for (const f of [0, 2, 4, 6, 8]) { tick(f, 3); tick(f, 6); }
       for (const f of [1, 7]) { tick(f, 2); tick(f, 7); }
-      const inkMat = new THREE.MeshStandardMaterial({ color: COLORS.inkLine, roughness: 0.45, metalness: 0.15 });
+      const inkMat = new THREE.MeshStandardMaterial({ color: COLORS.inkLine, roughness: 0.85, metalness: 0 });
       const ink = new THREE.Mesh(mergeGeometries(geos)!, inkMat);
       ink.receiveShadow = true;
       g.add(ink);
@@ -330,7 +327,7 @@ export class Board {
         gold.push(lineBox(sqX(5), sqZ(r0), sqX(3), sqZ(r1), 0.03, 0.02));
       }
       this.goldMat = new THREE.MeshStandardMaterial({
-        color: COLORS.gold, roughness: 0.3, metalness: 0.85, emissive: new THREE.Color(COLORS.gold), emissiveIntensity: 2.4,
+        color: COLORS.gold, roughness: 0.36, metalness: 0.9, emissive: new THREE.Color(COLORS.gold), emissiveIntensity: 0.10, // inlaid metal, lit by the fires
       });
       g.add(new THREE.Mesh(mergeGeometries(gold)!, this.goldMat));
       gold.forEach((x) => x.dispose());
@@ -345,7 +342,7 @@ export class Board {
         const b = cloud.bump.clone(); b.repeat.set(rx, 1); b.needsUpdate = true;
         return new THREE.MeshStandardMaterial({ map: m, bumpMap: b, bumpScale: 2.4, roughness: 0.82, metalness: 0.06 });
       };
-      const side = new THREE.MeshStandardMaterial({ color: 0x23252a, roughness: 0.88, metalness: 0.04 });
+      const side = surfaceMaterial('block', { tint: 0x7d8189, fallback: 0x23252a, repeat: [1.5, 0.4] });
       const strip = (w: number, d: number, x: number, z: number, rep: number, rot: number) => {
         const geo = new THREE.BoxGeometry(w, FT + 0.3, d);
         const top = mats(rep);
@@ -387,7 +384,7 @@ export class Board {
         cb.receiveShadow = true;
         g.add(cb);
         const boss = new THREE.Mesh(new THREE.SphereGeometry(0.2, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshStandardMaterial({
-          color: COLORS.gold, roughness: 0.32, metalness: 0.85, emissive: COLORS.gold, emissiveIntensity: 0.25,
+          color: COLORS.gold, roughness: 0.32, metalness: 0.85, emissive: COLORS.gold, emissiveIntensity: 0.04,
         }));
         boss.position.set(cb.position.x, FT + 0.1, cb.position.z);
         g.add(boss);
@@ -401,12 +398,12 @@ export class Board {
 
     /* plinth with a river tunnel; the board is a bridge */
     {
-      const plinthMat = new THREE.MeshStandardMaterial({ color: 0x1f2126, roughness: 0.92, metalness: 0.03 });
+      const plinthMat = surfaceMaterial('masonry', { tint: 0x8b8d92, normal: 1.3, fallback: 0x1f2126 });
       const H = -0.3 - GROUND_Y;
       const blockZ = FRAME_Z - 0.85;
       for (const sz of [-1, 1]) {
-        const b = new THREE.Mesh(new THREE.BoxGeometry(FRAME_X * 2 - 0.2, H, blockZ), plinthMat);
-        b.position.set(0, GROUND_Y + H / 2 - 0.0, sz * (0.85 + blockZ / 2));
+        const b = new THREE.Mesh(worldBox(FRAME_X * 2 - 0.2, H + 1.2, blockZ, 2.4), plinthMat); // runs on down past the terrace to the river bed
+        b.position.set(0, GROUND_Y + H / 2 - 0.6, sz * (0.85 + blockZ / 2));
         b.castShadow = true;
         b.receiveShadow = true;
         g.add(b);
@@ -443,6 +440,11 @@ export class Board {
         this.checkGlow.push(m);
       }
     }
+  }
+
+  /** after the graphics context was lost and restored */
+  refreshEnv() {
+    this.woodMat.envMap = getSharedEnv();
   }
 
   /** side 0 = Red palace (z>0), 1 = Black palace */

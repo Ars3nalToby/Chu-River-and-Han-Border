@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import type { Gfx, QualitySettings } from '../core/renderer';
 import { FONT_BRUSH, makeCanvas, mistTexture, softDotTexture } from '../core/textures';
 import { fbm2, fbm2p, mulberry32, noise2, noise2p } from '../core/util';
-import { GROUND_Y } from '../core/constants';
+import { GROUND_Y, LAND_Y, RIVER_Y } from '../core/constants';
+import { NOISE3, boulderGeometry, softenAtGround, surfaceMaterial, worldBox } from '../core/pbr';
 
 /** Positions shared with Lighting (brazier PointLights live there). */
 export const BRAZIER_POS: [number, number][] = [
@@ -182,13 +183,17 @@ function bannerTexture(char: string, kind: 'han' | 'chu'): THREE.CanvasTexture {
   return t;
 }
 
-/** gentle rolling plain; flat around the board and along the river corridor */
+/** gentle rolling plain with a real river bed cut through it; level around the altar */
 export function terrainY(x: number, z: number): number {
   const r = Math.hypot(x, z);
   const sm = (a: number, b: number, v: number) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
   const mask = sm(15, 48, r) * sm(3.5, 11, Math.abs(z));
   const h = (fbm2(x * 0.018 + 40, z * 0.018 + 17, 4) - 0.42) * 9 + (fbm2(x * 0.06, z * 0.06, 2) - 0.5) * 1.2;
-  return GROUND_Y + Math.max(-0.4, h) * mask;
+  // the bank wanders and crumbles, so the waterline is never a ruled edge
+  const edge = 2.15 + (fbm2(x * 0.35 + 9, z > 0 ? 3.1 : 8.7, 3) - 0.5) * 1.5;
+  const bed = 1 - sm(edge - 1.15, edge + 0.55, Math.abs(z));
+  const lumps = (fbm2(x * 0.9 + 3, z * 0.9 + 5, 3) - 0.5) * 0.22;
+  return LAND_Y + Math.max(-0.2, h) * mask + lumps - bed * 0.95;
 }
 
 /* ───────────────────────────── fire ───────────────────────────── */
@@ -243,6 +248,26 @@ function makeFlame(seed: number, power = 1): THREE.Group {
   return g;
 }
 
+/** a bed of charcoal: black lumps with fire breathing in the gaps */
+let coalMat: THREE.ShaderMaterial | null = null;
+function coalMaterial(): THREE.ShaderMaterial {
+  return (coalMat ??= new THREE.ShaderMaterial({
+    fog: false, uniforms: { time: { value: 0 } },
+    vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `varying vec2 vP; uniform float time; ${NOISE3}
+      void main(){
+        vec2 p = vP * 15.0; vec2 c = floor(p), f = fract(p); float d1 = 9.0, d2 = 9.0; vec2 id = c;
+        for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) { vec2 o = vec2(x, y); vec2 q = o + vec2(wh(vec3(c + o, 1.0)), wh(vec3(c + o, 2.0))) * 0.8 + 0.1 - f; float d = dot(q, q); if (d < d1) { d2 = d1; d1 = d; id = c + o; } else if (d < d2) d2 = d; }
+        float gap = 1.0 - smoothstep(0.02, 0.26, sqrt(d2) - sqrt(d1)), heat = wf(vec3(vP * 5.0, time * 0.35)), core = smoothstep(0.55, 0.0, length(vP));
+        vec3 col = vec3(0.018, 0.014, 0.012) * (0.6 + wh(vec3(id, 3.0)));
+        col += vec3(2.6, 0.52, 0.06) * gap * (0.35 + heat) * (0.35 + core) + vec3(0.9, 0.10, 0.01) * smoothstep(0.45, 0.8, heat) * core * 0.5;
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+}
+
 function makeBrazier(): THREE.Group {
   const g = new THREE.Group();
   const bronze = new THREE.MeshStandardMaterial({ color: 0x6b4b2a, roughness: 0.42, metalness: 0.88 });
@@ -280,7 +305,7 @@ function makeBrazier(): THREE.Group {
   // glowing coals
   const coals = new THREE.Mesh(
     new THREE.CircleGeometry(0.5, 24),
-    new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.45, 0.08), fog: false }),
+    coalMaterial(),
   );
   coals.rotation.x = -Math.PI / 2;
   coals.position.y = 1.42;
@@ -460,18 +485,59 @@ export class Environment {
 
     /* ground */
     {
-      const gg = new THREE.PlaneGeometry(900, 900, 128, 128);
+      // grid lines crowd together near the altar and along the river, where the eye is
+      const NX = 200, NZ = 190;
+      const gg = new THREE.PlaneGeometry(2, 2, NX, NZ);
       gg.rotateX(-Math.PI / 2);
-      const gp = gg.attributes.position;
-      for (let i = 0; i < gp.count; i++) gp.setY(i, terrainY(gp.getX(i), gp.getZ(i)) - GROUND_Y);
+      const gp = gg.attributes.position, guv = gg.attributes.uv;
+      const warp = (u: number, k: number) => Math.sign(u) * (Math.abs(u) * k + Math.pow(Math.abs(u), 5) * (450 - k));
+      for (let i = 0; i < gp.count; i++) {
+        const x = warp(gp.getX(i), 46), z = warp(gp.getZ(i), 24);
+        gp.setXYZ(i, x, terrainY(x, z), z);
+        guv.setXY(i, x / 5.5, z / 5.5);
+      }
       gg.computeVertexNormals();
-      const ground = new THREE.Mesh(
-        gg,
-        new THREE.MeshStandardMaterial({ map: groundTexture(), color: 0xffffff, roughness: 0.96, metalness: 0 }),
-      );
-      ground.position.y = GROUND_Y;
+      let earth = surfaceMaterial('earth', { tint: 0xb4aca0, normal: 1.1 });
+      if (!earth.map) earth = new THREE.MeshStandardMaterial({ map: groundTexture(), roughness: 0.96 });
+      const waterline = (RIVER_Y + 0.02).toFixed(3);
+      earth.onBeforeCompile = (sh) => {
+        sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWp;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vWp = position;');
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec3 vWp;\n${NOISE3}`)
+          .replace('#include <map_fragment>', `#ifdef USE_MAP
+            // the scan laid down twice at different sizes and turns: no repeat shows across the plain
+            vec4 g1 = texture2D(map, vMapUv), g2 = texture2D(map, mat2(0.80, 0.60, -0.60, 0.80) * vMapUv * 0.37 + 0.31);
+            float gk = smoothstep(0.35, 0.65, wf(vec3(vWp.xz * 0.16, 1.0)));
+            diffuseColor *= mix(g1, g2, gk);
+            diffuseColor.rgb *= mix(0.62, 1.15, wf(vec3(vWp.xz * 0.45, 4.0)));
+          #endif`)
+          .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+            // soaked earth beside the water: darker and shining, drying out as the bank climbs
+            float damp = 1.0 - smoothstep(0.02, 0.42, vWp.y - (${waterline}) + (wf(vec3(vWp.xz * 1.7, 2.0)) - 0.5) * 0.3);
+            damp *= step(abs(vWp.z), 7.0);
+            diffuseColor.rgb *= mix(1.0, 0.36, damp);
+            roughnessFactor = mix(roughnessFactor, 0.24, damp * 0.85);`);
+      };
+      const ground = new THREE.Mesh(gg, earth);
       ground.receiveShadow = true;
       g.add(ground);
+
+      /* the altar terrace: two paved platforms either side of the river, one step down to the plain */
+      {
+        const pave = surfaceMaterial('paving', { tint: 0x9d9a96, normal: 1.25, fallback: 0x2c2d30 });
+        const wall = surfaceMaterial('masonry', { tint: 0x8f9198, normal: 1.1, fallback: 0x24262a });
+        const slab = (w: number, top: number, d: number, z: number) => {
+          const h = top - (LAND_Y - 1.1);
+          const m = new THREE.Mesh(worldBox(w, h, d, 3.1, 0, z), [wall, wall, pave, wall, wall, wall]);
+          m.position.set(0, top - h / 2, z);
+          m.receiveShadow = true;
+          m.castShadow = true;
+          g.add(m);
+        };
+        for (const sz of [-1, 1]) {
+          slab(19.4, GROUND_Y, 8.7, sz * (2.15 + 4.35));
+          slab(20.6, GROUND_Y - 0.17, 9.3, sz * (2.15 + 4.65));
+        }
+      }
 
       // planted spears + boulders
       const r = mulberry32(21);
@@ -499,21 +565,15 @@ export class Environment {
       shafts.castShadow = true;
       g.add(shafts, blades);
 
-      const rockGeo = new THREE.IcosahedronGeometry(1, 1);
-      const pa = rockGeo.attributes.position;
-      for (let i = 0; i < pa.count; i++) {
-        const k = 0.75 + noise2(pa.getX(i) * 2.1 + 5, pa.getZ(i) * 2.1 + pa.getY(i)) * 0.5;
-        pa.setXYZ(i, pa.getX(i) * k, pa.getY(i) * k * 0.7, pa.getZ(i) * k);
-      }
-      rockGeo.computeVertexNormals();
-      const rocks = new THREE.InstancedMesh(rockGeo, new THREE.MeshStandardMaterial({ color: 0x1b1f26, roughness: 0.95 }), 38);
+      const rockGeo = boulderGeometry() ?? new THREE.IcosahedronGeometry(1, 3);
+      const rocks = new THREE.InstancedMesh(rockGeo, surfaceMaterial('block', { tint: 0xa9a6a2, normal: 1.3, fallback: 0x1b1f26 }), 38);
       for (let i = 0; i < 38; i++) {
         const a = r() * Math.PI * 2;
-        const rad = 12 + r() * 60;
-        const sc = 0.4 + r() * r() * 2.6;
-        p.set(Math.cos(a) * rad, terrainY(Math.cos(a) * rad, Math.sin(a) * rad) + sc * 0.2, Math.sin(a) * rad);
-        q.setFromEuler(e.set(r() * 3, r() * 6, r() * 3));
-        m4.compose(p, q, s.set(sc * (1 + r() * 0.6), sc, sc * (1 + r() * 0.6)));
+        const rad = 15 + r() * 58;
+        const sc = 0.35 + r() * r() * 1.9;
+        p.set(Math.cos(a) * rad, terrainY(Math.cos(a) * rad, Math.sin(a) * rad) - sc * 0.12, Math.sin(a) * rad);
+        q.setFromEuler(e.set((r() - 0.5) * 0.5, r() * 6, (r() - 0.5) * 0.5)); // settled, not tumbling
+        m4.compose(p, q, s.set(sc * (1 + r() * 0.5), sc, sc * (1 + r() * 0.5)));
         rocks.setMatrixAt(i, m4);
       }
       rocks.castShadow = true;
@@ -524,10 +584,19 @@ export class Environment {
     /* distant camps: tents + campfires. Warm and busy behind Red, sparse and cold behind Black */
     {
       const r = mulberry32(303);
-      const tentGeo = new THREE.ConeGeometry(1, 1, 7);
-      tentGeo.translate(0, 0.5, 0);
+      // canvas pulled down from a centre pole: sagging sides, folds between the guy ropes, a low skirt
+      const prof: THREE.Vector2[] = [];
+      for (let i = 0; i <= 14; i++) { const u = i / 14; prof.push(new THREE.Vector2(u < 0.14 ? 1.02 - u * 0.35 : 0.97 * Math.pow(1 - (u - 0.14) / 0.86, 1.35) + 0.012, u)); }
+      const tentGeo = new THREE.LatheGeometry(prof, 72);
+      { const tp = tentGeo.attributes.position;
+        for (let i = 0; i < tp.count; i++) {
+          const x = tp.getX(i), y = tp.getY(i), z = tp.getZ(i), a = Math.atan2(z, x);
+          const f = 1 - (0.5 + 0.5 * Math.cos(a * 9)) * 0.085 * (1 - y) - Math.abs(Math.sin(a * 23 + y * 4)) * 0.018 * (1 - y);
+          tp.setXYZ(i, x * f, y - (0.5 + 0.5 * Math.cos(a * 9)) * 0.03 * (y < 0.2 ? 0 : 1), z * f);
+        }
+        tentGeo.computeVertexNormals(); }
       const mk = (color: number, n: number, zMin: number, zMax: number, glow: THREE.Color, fires: number) => {
-        const tents = new THREE.InstancedMesh(tentGeo, new THREE.MeshStandardMaterial({ color, roughness: 0.95 }), n);
+        const tents = new THREE.InstancedMesh(tentGeo, new THREE.MeshStandardMaterial({ color, roughness: 0.95, side: THREE.DoubleSide }), n);
         const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3();
         for (let i = 0; i < n; i++) {
           const x = (r() - 0.5) * 70;
@@ -544,13 +613,14 @@ export class Environment {
           const x = (r() - 0.5) * 66, z = zMin + r() * (zMax - zMin);
           const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: softDotTexture(), color: glow, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: true }));
           s.scale.setScalar(1.3 + r() * 1.1);
-          s.position.set(x, terrainY(x, z) + 0.4, z);
+          s.position.set(x, terrainY(x, z) + 0.55, z);
+          softenAtGround(s.material, terrainY(x, z), 0.35);
           s.renderOrder = 12;
           g.add(s);
         }
       };
-      mk(0x1e1612, 9, 22, 46, new THREE.Color(1.3, 0.42, 0.1), 12);      // Red camp (+Z, behind the player)
-      mk(0x14171e, 7, -58, -30, new THREE.Color(0.5, 0.3, 0.12), 8);   // Black camp (−Z): fewer, dimmer fires
+      mk(0x6b5a48, 9, 22, 46, new THREE.Color(0.9, 0.34, 0.09), 12);      // Red camp (+Z, behind the player)
+      mk(0x4c5260, 7, -58, -30, new THREE.Color(0.55, 0.26, 0.09), 8);   // Black camp (−Z): fewer, dimmer fires
     }
 
     /* braziers + flames */
@@ -566,9 +636,9 @@ export class Environment {
       this.flames.push(f);
       // glow sprite
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({
-        map: softDotTexture(), color: new THREE.Color(i === 2 ? 0.5 : 1.1, i === 2 ? 0.22 : 0.42, 0.07), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
+        map: softDotTexture(), color: new THREE.Color(i === 2 ? 0.07 : 0.12, i === 2 ? 0.028 : 0.046, 0.012), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
       }));
-      glow.scale.setScalar(i === 2 ? 2.6 : 3.6);
+      glow.scale.setScalar(i === 2 ? 4.4 : 6);
       glow.position.set(x, GROUND_Y + 2.1, z);
       g.add(glow);
     });
@@ -692,13 +762,13 @@ export class Environment {
       const r = mulberry32(61);
       for (let i = 0; i < 28; i++) {
         const s = new THREE.Sprite(new THREE.SpriteMaterial({
-          map: tex[i % 3], color: new THREE.Color(0.10, 0.13, 0.22), transparent: true, opacity: 0.16 + r() * 0.12, depthWrite: false, fog: true,
+          map: tex[i % 3], color: new THREE.Color(0.075, 0.095, 0.15), transparent: true, opacity: 0.16 + r() * 0.12, depthWrite: false, fog: true,
         }));
         const sc = 9 + r() * 12;
         s.scale.set(sc * 1.6, sc * 0.2, 1);
         // keep the banks of mist out on the plain — never hovering over the board itself
         const ang = r() * Math.PI * 2, rad = 14 + r() * 48;
-        s.position.set(Math.cos(ang) * rad, GROUND_Y + 0.3 + r() * 0.7, Math.sin(ang) * rad);
+        { const mx = Math.cos(ang) * rad, mz = Math.sin(ang) * rad; s.position.set(mx, terrainY(mx, mz) + 0.7 + r() * 0.8, mz); softenAtGround(s.material, terrainY(mx, mz), 1.1); }
         s.renderOrder = 5;
         g.add(s);
         this.mist.push({ sprite: s, speed: 0.15 + r() * 0.3, baseX: s.position.x, span: 50 });
@@ -724,6 +794,7 @@ export class Environment {
     this.starMat.uniforms.time.value = time;
     this.emberMat.uniforms.time.value = time;
     this.moteMat.uniforms.time.value = time;
+    if (coalMat) coalMat.uniforms.time.value = time;
     for (const f of this.flames) f.userData.mat.uniforms.time.value = time;
     for (const b of this.bannerUniforms) b.time.value = time;
     for (const m of this.mist) {

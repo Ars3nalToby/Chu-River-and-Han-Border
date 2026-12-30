@@ -12,8 +12,8 @@ interface Shot { pos: THREE.Vector3; target: THREE.Vector3; fov: number }
 type Base = { pos: [number, number, number]; target: [number, number, number]; fov: number };
 /** portrait phones: steeper look-down and a wider lens so the 9×10 board fills the screen width */
 const PORTRAIT: Partial<Record<CamPreset, Base>> = {
-  player:   { pos: [0, 9.5, 12.5],  target: [0, 0.2, 0.4],  fov: 52 },
-  overhead: { pos: [0, 19.0, 3.0],  target: [0, 0, 0.3],    fov: 52 },
+  player:   { pos: [0, 11.6, 9.9],  target: [0, 0, 0.35],   fov: 50 },
+  overhead: { pos: [0, 16.4, 2.2],  target: [0, 0, 0.25],   fov: 50 },
 };
 const BASE: Record<CamPreset, Base> = {
   player:      { pos: [0, 3.5, 11.8],    target: [0, 0.95, -2.0],  fov: 40 },

@@ -27,36 +27,27 @@ export class Lighting {
   constructor(private gfx: Gfx) {
     const scene = gfx.scene;
 
-    scene.add(new THREE.AmbientLight(0x1a2236, 0.2));
-    scene.add(new THREE.HemisphereLight(0x33426a, 0x2a1a12, 0.15));
+    scene.add(new THREE.AmbientLight(0x243049, 0.2));
+    scene.add(new THREE.HemisphereLight(0x46587f, 0x33261c, 0.22));
 
     // Red side key: warm, behind Red at height ~5
-    this.redKey = new THREE.PointLight(0xffb066, 6.5 * LS * 2.2, 17, 1.3);
+    this.redKey = new THREE.PointLight(0xffd2a8, 6.5 * LS * 1.9, 19, 1.15);
     this.redKey.position.set(0, 5, 9.5);
     scene.add(this.redKey);
 
-    // warm fill hugging the Red half so the firelit side reads orange even at the river
-    const redFill = new THREE.PointLight(0xff9a52, 16, 8.5, 1.4);
-    redFill.position.set(0, 3.0, 3.6);
-    scene.add(redFill);
-
     // Black side: cold moonlight directional + cool point
-    this.moon = new THREE.DirectionalLight(0x9db8ff, 1.2 * 1.35);
+    this.moon = new THREE.DirectionalLight(0xa9c0f5, 1.5);
     this.moon.position.set(-5, 16, -18);
     this.moon.target.position.set(0, 0, -2);
     scene.add(this.moon, this.moon.target);
 
-    const blackFill = new THREE.PointLight(0x78a2ff, 20, 8.5, 1.4);
-    blackFill.position.set(0, 3.0, -3.6);
-    scene.add(blackFill);
-
-    this.blackPoint = new THREE.PointLight(0x8fb6ff, 4 * LS * 3.4, 17, 1.2);
+    this.blackPoint = new THREE.PointLight(0xa4bef5, 4 * LS * 3.4, 18, 1.05);
     this.blackPoint.position.set(0, 4.5, -9);
     scene.add(this.blackPoint);
 
     // Main shadow caster — neutral so it does not flatten the warm/cool split
-    this.spot = new THREE.SpotLight(0xfff4ea, 26, 48, 0.55, 0.6, 1.4);
-    this.spot.position.set(1.5, 15, 4.5);
+    this.spot = new THREE.SpotLight(0xffefda, 150, 48, 0.55, 0.7, 1.4);
+    this.spot.position.set(-5.5, 13.5, 5.5); // from the side, so faces and folds turn the light
     this.spot.target.position.set(0, 0, 0);
     this.spot.castShadow = true;
     this.spot.shadow.mapSize.set(2048, 2048);
@@ -64,7 +55,7 @@ export class Lighting {
     this.spot.shadow.normalBias = 0.025;
     this.spot.shadow.camera.near = 6;
     this.spot.shadow.camera.far = 30;
-    this.spot.shadow.radius = 3;
+    this.spot.shadow.radius = 4;
     scene.add(this.spot, this.spot.target);
 
     // brazier lights (flicker handled in update)
@@ -75,9 +66,9 @@ export class Lighting {
       this.braziers.push({ light: l, base: intensity, seed, amp: 0.28 });
       return l;
     };
-    addBrazier(-4.9, 8.0, 0xff8a3d, 26, 18, 1.3);
-    addBrazier(4.9, 8.0, 0xff8a3d, 26, 18, 7.9);
-    addBrazier(-4.9, -8.0, 0xffa060, 7, 12, 3.1); // one dimmer brazier on the Black side
+    addBrazier(-4.9, 8.0, 0xffa060, 15, 18, 1.3);
+    addBrazier(4.9, 8.0, 0xffa060, 15, 18, 7.9);
+    addBrazier(-4.9, -8.0, 0xffa668, 8, 13, 3.1); // one dimmer brazier on the Black side
 
     // impact flash
     this.strike = new THREE.PointLight(0xffb84d, 0, 12, 2);
@@ -130,9 +121,9 @@ export function buildEnvironmentMap(renderer: THREE.WebGLRenderer): THREE.Textur
     env.add(m);
   };
   // warm side (+Z, Red)
-  panel(14, 6, 0xffa050, 5.5, [0, 6, 14]);
-  panel(5, 5, 0xff7a30, 7, [-11, 3, 9]);
-  panel(5, 5, 0xff7a30, 7, [11, 3, 9]);
+  panel(14, 6, 0xffc696, 3.4, [0, 6, 14]);
+  panel(5, 5, 0xffa668, 4.4, [-11, 3, 9]);
+  panel(5, 5, 0xffa668, 4.4, [11, 3, 9]);
   // cool side (−Z, Black)
   panel(16, 6, 0x7fa6ff, 3.6, [0, 8, -14]);
   panel(5, 8, 0x9db8ff, 3.2, [-12, 5, -8]);
